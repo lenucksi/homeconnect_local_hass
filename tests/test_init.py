@@ -9,9 +9,18 @@ from unittest.mock import ANY, Mock
 import pytest
 from custom_components import homeconnect_ws
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.exceptions import ConfigEntryError
 from homeconnect_websocket.testutils import MockAppliance
 
 from .const import CONFIG_ENTRIES, DEVICE_DESCRIPTION
+
+
+def test_validate_offline_host() -> None:
+    """offline_only refuses hostnames, accepts IP literals."""
+    homeconnect_ws.validate_offline_host("192.168.1.22")
+    with pytest.raises(ConfigEntryError):
+        homeconnect_ws.validate_offline_host("ha.internal")
+
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -45,6 +54,8 @@ async def test_load_unload_entry(
         app_id="Test_Device_ID",
         psk64="PSK_KEY",
         iv64="AES_IV",
+        session=ANY,
+        reconect=False,
         connection_callback=ANY,
     )
 
@@ -53,7 +64,7 @@ async def test_load_unload_entry(
 
     assert config_entry.state is ConfigEntryState.NOT_LOADED
 
-    appliance.session.close.assert_awaited_once()
+    appliance.session._close.assert_awaited_once()
 
 
 @pytest.mark.parametrize(("config_entry"), CONFIG_ENTRIES)
