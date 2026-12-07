@@ -9,9 +9,17 @@ from unittest.mock import ANY, Mock
 import pytest
 from custom_components import homeconnect_ws
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.exceptions import ConfigEntryError
 from homeconnect_websocket.testutils import MockAppliance
 
 from .const import CONFIG_ENTRIES, DEVICE_DESCRIPTION
+
+def test_validate_offline_host() -> None:
+    """offline_only refuses hostnames, accepts IP literals."""
+    homeconnect_ws.validate_offline_host("192.168.1.22")
+    with pytest.raises(ConfigEntryError):
+        homeconnect_ws.validate_offline_host("ha.internal")
+
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant

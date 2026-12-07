@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import logging
 from copy import deepcopy
 from dataclasses import dataclass
@@ -11,8 +12,9 @@ from typing import TYPE_CHECKING, Any, Never
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_DESCRIPTION
-from homeassistant.exceptions import ServiceValidationError
+from homeassistant.const import CONF_DESCRIPTION, CONF_HOST
+from homeassistant.exceptions import ConfigEntryError, ServiceValidationError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.device_registry import (
     CONNECTION_NETWORK_MAC,
     DeviceInfo,
@@ -32,6 +34,7 @@ from .const import (
     CONF_DESCRIPTION_FILENAME,
     CONF_DEV_OVERRIDE_HOST,
     CONF_DEV_OVERRIDE_PSK,
+    CONF_OFFLINE_ONLY,
     CONF_FEATURE_FILENAME,
     DOMAIN,
     PLATFORMS,
@@ -56,6 +59,7 @@ CONFIG_SCHEMA = vol.Schema(
         DOMAIN: {
             vol.Optional(CONF_DEV_OVERRIDE_HOST): str,
             vol.Optional(CONF_DEV_OVERRIDE_PSK): str,
+            vol.Optional(CONF_OFFLINE_ONLY): cv.boolean,
         }
     },
     extra=vol.ALLOW_EXTRA,
@@ -78,11 +82,21 @@ class HCConfig:
 
     override_host: str | None = None
     override_psk: str | None = None
+    offline_only: bool = False
 
 
 type HCConfigEntry = ConfigEntry[HCData]
 
 HC_KEY: HassKey[HCConfig] = HassKey(DOMAIN)
+
+
+def validate_offline_host(host: str) -> None:
+    """Reject hostnames when offline_only is enabled."""
+    try:
+        ipaddress.ip_address(host)
+    except ValueError as err:
+        msg = f"offline_only requires an IP address, got {host}"
+        raise ConfigEntryError(msg) from err
 
 
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
@@ -91,6 +105,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     if DOMAIN in config:
         hass.data[HC_KEY].override_host = config[DOMAIN].get(CONF_DEV_OVERRIDE_HOST)
         hass.data[HC_KEY].override_psk = config[DOMAIN].get(CONF_DEV_OVERRIDE_PSK)
+        hass.data[HC_KEY].offline_only = config[DOMAIN].get(CONF_OFFLINE_ONLY, False)
 
     def _get_entity_or_raise(appliance: HomeAppliance, key: str, error_key: str) -> Entity:
         entity = appliance.entities.get(key)
@@ -194,6 +209,9 @@ async def async_setup_entry(
     config_entry: HCConfigEntry,
 ) -> bool:
     """Set up this integration using config entry."""
+    if hass.data[HC_KEY].offline_only:
+        validate_offline_host(config_entry.data[CONF_HOST])
+
     if config_entry.version == 1:
         _LOGGER.debug("Setting up %s", config_entry.data[CONF_DESCRIPTION]["info"].get("model"))
         description = deepcopy(config_entry.data[CONF_DESCRIPTION])
