@@ -12,7 +12,8 @@ import pytest
 from custom_components import homeconnect_ws
 from custom_components.homeconnect_ws import coordinator, entity_descriptions
 from custom_components.homeconnect_ws.config_flow import ProfileFileEntry
-from homeconnect_websocket.testutils import MockAppliance
+from homeconnect_websocket import ConnectionState
+from homeconnect_websocket.testutils import MockAppliance, MockSession
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -127,7 +128,12 @@ def mock_appliance(
         psk64 = None
         iv64 = None
     appliance = MockAppliance(DEVICE_DESCRIPTION, "host", "mock_app", "mock_app_id", psk64, iv64)
-    appliance.session.connected = True
+
+    async def _close_keep_state(self: MockSession) -> None:
+        await self._close()
+
+    monkeypatch.setattr(type(appliance.session), "close", _close_keep_state)
+    appliance.session.connection_state = ConnectionState.CONNECTED
     monkeypatch.setattr(coordinator, "HomeAppliance", Mock(return_value=appliance))
     monkeypatch.setattr(coordinator.HomeConnectCoordinator, "connected", True)
 

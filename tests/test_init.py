@@ -14,6 +14,7 @@ from homeconnect_websocket.testutils import MockAppliance
 
 from .const import CONFIG_ENTRIES, DEVICE_DESCRIPTION
 
+
 def test_validate_offline_host() -> None:
     """offline_only refuses hostnames, accepts IP literals."""
     homeconnect_ws.validate_offline_host("192.168.1.22")
@@ -63,7 +64,7 @@ async def test_load_unload_entry(
 
     assert config_entry.state is ConfigEntryState.NOT_LOADED
 
-    appliance.session.close.assert_awaited_once()
+    appliance.session._close.assert_awaited_once()
 
 
 @pytest.mark.parametrize(("config_entry"), CONFIG_ENTRIES)

@@ -57,9 +57,9 @@ class FakeDevice:
     def __call__(self, **kwargs: object) -> MockAppliance:
         description = deepcopy(kwargs["description"])
         appliance = MockAppliance(description, kwargs["host"], "app", "app_id", "PSK")
-        appliance.session.connected = False
-        appliance.session.connect.side_effect = self._connect
-        appliance.session.close.side_effect = self._close
+        appliance.session.connection_state = ConnectionState.CLOSED
+        appliance.session._connect.side_effect = self._connect
+        appliance.session._close.side_effect = self._close
         self.appliances.append(appliance)
         self.callbacks.append(kwargs["connection_callback"])
         return appliance
@@ -79,11 +79,11 @@ class FakeDevice:
 
     async def _close(self) -> None:
         self.closes += 1
-        self.appliance.session.connected = False
+        self.appliance.session.connection_state = ConnectionState.CLOSED
 
     async def drop(self) -> None:
         """Simulate the appliance closing an established connection."""
-        self.appliance.session.connected = False
+        self.appliance.session.connection_state = ConnectionState.ABNORMAL_CLOSURE
         await self.callbacks[-1](ConnectionState.ABNORMAL_CLOSURE)
 
 
@@ -118,18 +118,18 @@ async def psk_mismatch(device: FakeDevice) -> None:
 
 async def accept(device: FakeDevice) -> None:
     """Connect successfully."""
-    device.appliance.session.connected = True
+    device.appliance.session.connection_state = ConnectionState.CONNECTED
 
 
 async def wrong_identity(device: FakeDevice) -> None:
     """Handshake works, but another appliance answers."""
-    device.appliance.session.connected = True
+    device.appliance.session.connection_state = ConnectionState.CONNECTED
     device.appliance.info["mac"] = "00-11-22-33-44-55"
 
 
 async def accept_then_drop(device: FakeDevice) -> None:
     """Complete the handshake, then close the connection right away."""
-    device.appliance.session.connected = True
+    device.appliance.session.connection_state = ConnectionState.CONNECTED
     asyncio.get_running_loop().call_soon(lambda: asyncio.ensure_future(device.drop()))
 
 
@@ -304,7 +304,7 @@ async def test_slow_close_is_cut_off(
     """A close that never returns neither stops the loop nor the unload."""
     monkeypatch.setattr(const, "CLOSE_TIMEOUT", 0.02)
     device, entry = await setup_device(refuse)
-    device.appliance.session.close.side_effect = hang
+    device.appliance.session._close.side_effect = hang
 
     await wait_for(lambda: device.connects >= 5)
     assert await hass.config_entries.async_unload(entry.entry_id)
@@ -523,7 +523,7 @@ async def test_zeroconf_host_update(
     assert entry.runtime_data.coordinator is not old_coordinator
     assert old_task.done()
     assert len(device.appliances) == 2
-    assert device.appliances[0].session.close.await_count >= 1
+    assert device.appliances[0].session._close.await_count >= 1
     assert len(connection_tasks()) == 1
 
 
